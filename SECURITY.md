@@ -86,7 +86,12 @@ by default.
   configuration and credentials commands, and `skill:` commands, with
   `PI_INTERCOM_COMMANDS` pinning the mode and `/intercom accept off` refusing
   everything. Every remote command lands in the session as an `intercom-command`
-  audit entry.
+  audit entry. Each session also refreshes a heartbeat record every 45 seconds,
+  refuses an envelope whose sender has no matching live record or whose pid does
+  not match that record, strips ANSI/OSC/APC sequences from peer text before
+  rendering it, refuses a registry or socket directory that is a symlink or is
+  not owner-only, and can withhold automatic answers with
+  `PI_INTERCOM_AUTOREPLY=off`.
 - **`@pixu1980/pi-web`** fetches URLs you give it and converts them to
   Markdown. Requests to private, reserved and IPv4-IPv6 transition address
   ranges are blocked unless you allowlist them, the connection dials only the

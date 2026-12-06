@@ -366,3 +366,68 @@ test('the command audit card names the outcome, the sender and the command', () 
 
   assert.match(ran, /Command ran from "web"/);
 });
+
+test('terminal escape sequences from a peer are stripped before rendering', () => {
+  const renderer = createIntercomMessageRenderer();
+  const component = renderer(
+    message({ content: 'safe \u001b[31mred\u001b[0m and \u001b]0;title\u0007 text' }),
+    { expanded: true, outputPad: 0 },
+    theme
+  );
+  const rendered = component.render(120).join('\n');
+
+  assert.doesNotMatch(rendered, /\u001b/);
+  assert.match(rendered, /safe .*red.* and .*text/);
+});
+
+test('the command card strips escapes from the command text', () => {
+  const renderer = createCommandEntryRenderer();
+  const component = renderer(
+    {
+      type: 'custom',
+      id: 'entry-10',
+      customType: 'intercom-command',
+      timestamp: Date.now(),
+      data: {
+        at: Date.UTC(2026, 0, 1, 9, 30),
+        from: { id: 'session-b', name: 'web', cwd: '/tmp/web', pid: 2 },
+        command: '/review \u001b[31mred\u001b[0m',
+        outcome: 'ran',
+      },
+    },
+    { expanded: false },
+    theme
+  );
+
+  assert.doesNotMatch(component.render(120).join('\n'), /\u001b/);
+});
+
+test('the inbox preview strips escapes from peer text', () => {
+  const renderer = createInboxEntryRenderer();
+  const component = renderer(
+    {
+      type: 'custom',
+      id: 'entry-11',
+      customType: 'intercom-inbox',
+      timestamp: Date.now(),
+      data: {
+        at: Date.now(),
+        pending: [
+          {
+            id: 'env-11',
+            from: { id: 'session-b', name: 'web', cwd: '/tmp/web', pid: 2 },
+            kind: 'message',
+            text: '\u001b[31mquestion\u001b[0m',
+            receivedAt: Date.now(),
+          },
+        ],
+        queued: [],
+        outgoing: [],
+      },
+    },
+    { expanded: false },
+    theme
+  );
+
+  assert.doesNotMatch(component.render(120).join('\n'), /\u001b/);
+});

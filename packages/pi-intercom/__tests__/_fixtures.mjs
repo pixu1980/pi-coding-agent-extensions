@@ -7,6 +7,7 @@
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
+import { writePeerRecord } from '../lib/_registry.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -172,4 +173,32 @@ export function assistantEntry(text) {
       timestamp: Date.now(),
     },
   };
+}
+
+/**
+ * Register a fake live peer, so an inbound envelope from it passes the
+ * "sender must be a live registry record" check.
+ *
+ * @param root intercom root
+ * @param options identity overrides
+ * @returns the record that was written
+ */
+export function registerFakePeer(root, options = {}) {
+  const id = options.id ?? 'session-sender';
+  const record = {
+    protocol: 1,
+    id,
+    sessionId: id,
+    name: options.name ?? 'peer',
+    cwd: options.cwd ?? `/tmp/${id}`,
+    pid: options.pid ?? process.pid,
+    socketPath: options.socketPath ?? `/tmp/${id}.sock`,
+    startedAt: 1,
+    updatedAt: options.updatedAt ?? Date.now(),
+    ...(options.busy === undefined ? {} : { busy: options.busy }),
+  };
+
+  writePeerRecord(root, record);
+
+  return record;
 }

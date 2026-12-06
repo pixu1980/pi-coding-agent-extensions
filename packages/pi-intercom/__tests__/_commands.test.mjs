@@ -57,6 +57,8 @@ function fakeService(overrides = {}) {
     inbox: () => ({ at: 61_000, pending: [], queued: [], outgoing: [] }),
     commandPolicy: 'safe',
     setCommandPolicy: () => ({ ok: true }),
+    autoreply: true,
+    setAutoreply: () => ({ ok: true }),
     broadcast: async () => [],
     probe: async () => ({
       ok: true,
@@ -452,4 +454,43 @@ test('broadcast without text is a usage error', async () => {
 
   assert.deepEqual(sent, []);
   assert.match(ctx.ui.notifications.at(-1)[0], /usage: \/intercom broadcast/);
+});
+
+test('autoreply shows the preference and sets a new one', async () => {
+  const set = [];
+  const service = fakeService({
+    autoreply: true,
+    setAutoreply: (value) => {
+      set.push(value);
+
+      return { ok: true };
+    },
+  });
+  const { options } = register(service);
+
+  const shown = makeCtx();
+  await options.handler('autoreply', shown);
+  assert.match(shown.ui.notifications.at(-1)[0], /automatically: yes/);
+
+  await options.handler('autoreply off', makeCtx());
+  assert.deepEqual(set, [false]);
+
+  const bad = makeCtx();
+  await options.handler('autoreply maybe', bad);
+  assert.match(bad.ui.notifications.at(-1)[0], /usage: \/intercom autoreply/);
+});
+
+test('a pinned autoreply preference is reported', async () => {
+  const service = fakeService({
+    setAutoreply: () => ({ ok: false, reason: 'PI_INTERCOM_AUTOREPLY pins automatic answers to off for this session' }),
+  });
+  const { options } = register(service);
+  const ctx = makeCtx();
+
+  await options.handler('autoreply on', ctx);
+
+  const [message, type] = ctx.ui.notifications.at(-1);
+
+  assert.equal(type, 'error');
+  assert.match(message, /PI_INTERCOM_AUTOREPLY pins/);
 });

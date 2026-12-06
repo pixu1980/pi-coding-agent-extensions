@@ -7,9 +7,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
+  ensureDir,
   isProcessAlive,
   listPeerRecords,
   readPeerRecord,
@@ -183,4 +185,40 @@ test('a record older than the heartbeat window is reported stale', (t) => {
 
   assert.equal(records.find((record) => record.id === 'hung').stale, true);
   assert.equal(records.find((record) => record.id === 'fresh').stale, false);
+});
+
+test('a symlinked directory is refused instead of followed', (t) => {
+  const { base } = tempEnv(t);
+  const target = join(base, 'real');
+  const link = join(base, 'link');
+
+  mkdirSync(target, { recursive: true });
+  symlinkSync(target, link);
+
+  assert.throws(() => ensureDir(link), /symlink/);
+});
+
+test('a world-accessible directory is tightened before use', (t) => {
+  if (process.platform === 'win32') {
+    return;
+  }
+
+  const { base } = tempEnv(t);
+  const directory = join(base, 'loose');
+
+  mkdirSync(directory, { recursive: true });
+  chmodSync(directory, 0o777);
+
+  ensureDir(directory);
+
+  assert.equal(statSync(directory).mode & 0o777, 0o700);
+});
+
+test('a file where a directory belongs is refused', (t) => {
+  const { base } = tempEnv(t);
+  const file = join(base, 'not-a-dir');
+
+  writeFileSync(file, 'x');
+
+  assert.throws(() => ensureDir(file), /not a directory/);
 });

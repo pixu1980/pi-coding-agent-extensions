@@ -35,6 +35,7 @@ export const ENV_NAME = 'PI_INTERCOM_NAME';
 export const ENV_ACCEPT = 'PI_INTERCOM_ACCEPT';
 export const ENV_COMMANDS = 'PI_INTERCOM_COMMANDS';
 export const ENV_DEBUG = 'PI_INTERCOM_DEBUG';
+export const ENV_AUTOREPLY = 'PI_INTERCOM_AUTOREPLY';
 
 /** Largest envelope accepted or sent, in bytes. */
 export const MAX_ENVELOPE_BYTES = 256 * 1024;

@@ -30,6 +30,10 @@ export const SUBCOMMANDS: ReadonlyArray<{ name: string; description: string }> =
     name: 'commands',
     description: 'Show or set what a peer may run here: /intercom commands all|safe|off',
   },
+  {
+    name: 'autoreply',
+    description: 'Show or set whether questions are answered automatically: /intercom autoreply on|off',
+  },
   { name: 'inbox', description: 'Show the questions this session owes and the commands it holds' },
   { name: 'requests', description: 'List the questions this session asked and has not heard back about' },
   { name: 'broadcast', description: 'Send the same message to every live session: /intercom broadcast <text>' },
@@ -151,6 +155,34 @@ export function registerIntercomCommand(pi: ExtensionAPI, service: IntercomServi
           notify(
             ctx,
             result.ok ? `intercom remote commands: ${service.commandPolicy}` : (result.reason ?? 'intercom is pinned'),
+            result.ok ? 'info' : 'error'
+          );
+
+          return;
+        }
+        case 'autoreply': {
+          const value = (tokens[0] ?? '').toLowerCase();
+
+          if (!value) {
+            notify(ctx, `intercom answers questions automatically: ${service.autoreply ? 'yes' : 'no'}`, 'info');
+
+            return;
+          }
+
+          if (!['on', 'true', 'yes', '1'].includes(value) && !['off', 'false', 'no', '0'].includes(value)) {
+            notify(ctx, 'usage: /intercom autoreply on|off', 'error');
+
+            return;
+          }
+
+          const wanted = ['on', 'true', 'yes', '1'].includes(value);
+          const result = service.setAutoreply(wanted);
+
+          notify(
+            ctx,
+            result.ok
+              ? `intercom answers questions automatically: ${service.autoreply ? 'yes' : 'no'}`
+              : (result.reason ?? 'intercom is pinned'),
             result.ok ? 'info' : 'error'
           );
 

@@ -11,7 +11,8 @@
  */
 
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { ENV_ACCEPT, ENV_NAME, MAX_NAME_CHARS } from './_constants.ts';
+import { chmodSync } from 'node:fs';
+import { ENV_ACCEPT, ENV_AUTOREPLY, ENV_NAME, MAX_NAME_CHARS } from './_constants.ts';
 import { ensureDir, FILE_MODE } from './_registry.ts';
 import { settingsFile } from './_paths.ts';
 import { sanitizeLabel } from './_protocol.ts';
@@ -44,6 +45,10 @@ export function loadSettings(root: string): Settings {
       settings.accept = candidate.accept;
     }
 
+    if (typeof candidate.autoreply === 'boolean') {
+      settings.autoreply = candidate.autoreply;
+    }
+
     return settings;
   } catch {
     return {};
@@ -67,8 +72,19 @@ export function saveSettings(root: string, settings: Settings): void {
     payload.accept = settings.accept;
   }
 
+  if (typeof settings.autoreply === 'boolean') {
+    payload.autoreply = settings.autoreply;
+  }
+
   try {
     writeFileSync(temporary, `${JSON.stringify(payload, null, 2)}\n`, { mode: FILE_MODE });
+
+    try {
+      chmodSync(temporary, FILE_MODE);
+    } catch {
+      // Windows: ACLs inherit, and chmod on a file is a no-op there.
+    }
+
     renameSync(temporary, target);
   } catch (error) {
     rmSync(temporary, { force: true });
@@ -86,6 +102,30 @@ export function envName(env: NodeJS.ProcessEnv = process.env): string | undefine
   const name = sanitizeLabel(env[ENV_NAME], MAX_NAME_CHARS);
 
   return name || undefined;
+}
+
+/**
+ * Read the auto-answer preference the environment pins, if it pins one.
+ *
+ * Auto-answering sends this session's last assistant text to a peer without a
+ * keystroke, so a user must be able to turn it off without a per-message
+ * decision.
+ *
+ * @param env process environment
+ * @returns the preference, or undefined
+ */
+export function envAutoreply(env: NodeJS.ProcessEnv = process.env): boolean | undefined {
+  const value = env[ENV_AUTOREPLY]?.trim().toLowerCase();
+
+  if (value === '0' || value === 'false' || value === 'off' || value === 'no') {
+    return false;
+  }
+
+  if (value === '1' || value === 'true' || value === 'on' || value === 'yes') {
+    return true;
+  }
+
+  return undefined;
 }
 
 /**
@@ -122,6 +162,12 @@ export function resolveSettings(settings: Settings, env: NodeJS.ProcessEnv = pro
 
   if (accept !== undefined) {
     resolved.accept = accept;
+  }
+
+  const autoreply = envAutoreply(env);
+
+  if (autoreply !== undefined) {
+    resolved.autoreply = autoreply;
   }
 
   return resolved;

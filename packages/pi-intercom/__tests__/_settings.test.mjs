@@ -7,10 +7,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 
 import { settingsFile } from '../lib/_paths.ts';
-import { envAccept, envName, loadSettings, resolveSettings, saveSettings } from '../lib/_settings.ts';
+import { envAccept, envAutoreply, envName, loadSettings, resolveSettings, saveSettings } from '../lib/_settings.ts';
 import { tempEnv } from './_fixtures.mjs';
 
 test('loadSettings returns nothing before the first save', (t) => {
@@ -92,4 +92,28 @@ test('saveSettings never persists a name', (t) => {
   saveSettings(root, { name: 'api', accept: true });
 
   assert.equal(JSON.parse(readFileSync(settingsFile(root), 'utf8')).name, undefined);
+});
+
+test('the auto-answer preference round-trips and can be pinned', () => {
+  const { root } = tempEnv({ after: () => {} });
+
+  saveSettings(root, { autoreply: false });
+  assert.deepEqual(loadSettings(root), { autoreply: false });
+
+  assert.equal(envAutoreply({ PI_INTERCOM_AUTOREPLY: 'off' }), false);
+  assert.equal(envAutoreply({ PI_INTERCOM_AUTOREPLY: 'on' }), true);
+  assert.equal(envAutoreply({}), undefined);
+  assert.deepEqual(resolveSettings({ autoreply: true }, { PI_INTERCOM_AUTOREPLY: 'off' }), { autoreply: false });
+});
+
+test('the settings file is owner-only', (t) => {
+  if (process.platform === 'win32') {
+    return;
+  }
+
+  const { root } = tempEnv(t);
+
+  saveSettings(root, { accept: true });
+
+  assert.equal(statSync(settingsFile(root)).mode & 0o777, 0o600);
 });

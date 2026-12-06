@@ -16,7 +16,7 @@
 
 import { createServer, createConnection, type Server, type Socket } from 'node:net';
 import { chmodSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { ACK_TIMEOUT_MS, CONNECT_TIMEOUT_MS, MAX_ENVELOPE_BYTES } from './_constants.ts';
 import { parseAck, parseEnvelope, serializeEnvelope } from './_protocol.ts';
 import { ensureDir } from './_registry.ts';
@@ -24,6 +24,12 @@ import type { Ack, IntercomEnvelope } from './_types.ts';
 
 /** How long the server waits for a complete frame before refusing it. */
 const SERVER_IDLE_TIMEOUT_MS = 10_000;
+
+/**
+ * Concurrent inbound connections. A send is short-lived, so this is generous;
+ * it exists so a local loop cannot exhaust file descriptors.
+ */
+const MAX_CONNECTIONS = 64;
 
 /** A running per-session endpoint. */
 export interface IntercomServer {
@@ -106,7 +112,17 @@ export async function startServer(options: ServerOptions): Promise<IntercomServe
   const maxBytes = options.maxBytes ?? MAX_ENVELOPE_BYTES;
   const socketPath = options.socketPath;
 
-  ensureDir(dirname(socketPath));
+  const directory = dirname(socketPath);
+  const parent = dirname(directory);
+
+  // The per-user directory under /tmp is created before the per-session one and
+  // is the boundary an unprivileged user could have prepared in advance. It is
+  // only checked when it is the default name this extension itself creates.
+  if (basename(parent).startsWith('pi-intercom-')) {
+    ensureDir(parent);
+  }
+
+  ensureDir(directory);
 
   // Stealing a live endpoint would silently cut the session that owns it: two
   // copies of this extension in one process, or the same session resumed in a
@@ -118,8 +134,12 @@ export async function startServer(options: ServerOptions): Promise<IntercomServe
   rmSync(socketPath, { force: true });
 
   const server: Server = createServer();
+  const sockets = new Set<Socket>();
 
+  server.maxConnections = MAX_CONNECTIONS;
   server.on('connection', (socket: Socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
     handleConnection(socket, maxBytes, options.onEnvelope);
   });
 
@@ -160,6 +180,15 @@ export async function startServer(options: ServerOptions): Promise<IntercomServe
 
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
+
+        // A client that connected and never wrote would otherwise hold the
+        // shutdown for the whole idle timeout: net.Server has no
+        // closeAllConnections, so the sockets are tracked above.
+        for (const socket of sockets) {
+          socket.destroy();
+        }
+
+        sockets.clear();
       });
 
       rmSync(socketPath, { force: true });

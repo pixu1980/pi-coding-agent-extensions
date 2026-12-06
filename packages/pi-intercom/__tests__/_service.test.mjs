@@ -11,10 +11,11 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { peerFile } from '../lib/_paths.ts';
 import { createEnvelope } from '../lib/_protocol.ts';
 import { saveSettings } from '../lib/_settings.ts';
 import { IntercomService } from '../lib/_service.ts';
-import { assistantEntry, createMockPi, makeCtx, tempEnv } from './_fixtures.mjs';
+import { assistantEntry, createMockPi, makeCtx, registerFakePeer, tempEnv } from './_fixtures.mjs';
 
 async function makePair(t, { idle = true, sessionName } = {}) {
   const { env } = tempEnv(t);
@@ -311,6 +312,7 @@ test('a sender is rate limited after its budget for the window', async (t) => {
   });
 
   await service.start(makeCtx({ sessionId: 'session-rate', cwd: '/tmp/rate' }));
+  registerFakePeer(env.PI_INTERCOM_DIR, { updatedAt: clock });
   t.after(async () => {
     await service.stop();
   });
@@ -591,7 +593,9 @@ function commandEnvelope(text, overrides = {}) {
 }
 
 test('safe mode refuses a session-control command from a peer', async (t) => {
-  const { serviceB, b } = await makePair(t);
+  const { serviceB, b, env } = await makePair(t);
+
+  registerFakePeer(env.PI_INTERCOM_DIR);
 
   const ack = await serviceB.handleInbound(commandEnvelope('/intercom accept off'));
 
@@ -608,7 +612,9 @@ test('safe mode refuses a session-control command from a peer', async (t) => {
 });
 
 test('safe mode still runs an ordinary command and audits it', async (t) => {
-  const { serviceB, b } = await makePair(t);
+  const { serviceB, b, env } = await makePair(t);
+
+  registerFakePeer(env.PI_INTERCOM_DIR);
 
   const ack = await serviceB.handleInbound(commandEnvelope('/review src'));
 
@@ -624,7 +630,9 @@ test('safe mode still runs an ordinary command and audits it', async (t) => {
 });
 
 test('the policy can be widened, tightened and pinned', async (t) => {
-  const { serviceB, b } = await makePair(t);
+  const { serviceB, b, env } = await makePair(t);
+
+  registerFakePeer(env.PI_INTERCOM_DIR);
 
   assert.equal(serviceB.setCommandPolicy('all').ok, true);
   assert.equal((await serviceB.handleInbound(commandEnvelope('/intercom name hijacked'))).ok, true);
@@ -657,8 +665,9 @@ test('PI_INTERCOM_COMMANDS pins the policy', async (t) => {
 });
 
 test('a held command is re-checked when it is finally dispatched', async (t) => {
-  const { serviceB, b, ctxB } = await makePair(t);
+  const { serviceB, b, ctxB, env } = await makePair(t);
 
+  registerFakePeer(env.PI_INTERCOM_DIR);
   serviceB.setBusy(true);
   assert.equal((await serviceB.handleInbound(commandEnvelope('/review src'))).queued, true);
 
@@ -754,4 +763,114 @@ test('status reports the command policy and the unanswered requests', async (t) 
 
   assert.match(lines, /commands\s+safe/);
   assert.match(lines, /requests\s+1 awaiting/);
+});
+
+test('an envelope from an unknown sender is refused, and accepted once it is registered', async (t) => {
+  const { serviceB, env } = await makePair(t);
+  const ghost = { id: 'session-ghost', name: 'ghost', cwd: '/tmp/ghost', pid: process.pid };
+
+  const refused = await serviceB.handleInbound(createEnvelope({ from: ghost, text: 'hello' }));
+
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /unknown sender/);
+
+  registerFakePeer(env.PI_INTERCOM_DIR, { id: 'session-ghost', name: 'ghost' });
+
+  const accepted = await serviceB.handleInbound(createEnvelope({ from: ghost, text: 'hello' }));
+
+  assert.equal(accepted.ok, true);
+});
+
+test('an envelope whose pid does not match its record is refused', async (t) => {
+  const { serviceB, env } = await makePair(t);
+
+  registerFakePeer(env.PI_INTERCOM_DIR, { id: 'session-ghost', pid: process.pid + 1 });
+
+  const refused = await serviceB.handleInbound(
+    createEnvelope({
+      from: { id: 'session-ghost', name: 'ghost', cwd: '/tmp/ghost', pid: process.pid },
+      text: 'impersonation',
+    })
+  );
+
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /unknown sender/);
+});
+
+test('with automatic answers off, a question is withheld and stays owed', async (t) => {
+  const { serviceA, serviceB, a } = await makePair(t);
+
+  serviceB.setAutoreply(false);
+  await serviceA.send({ to: 'project-b:sess', text: 'question', replyRequested: true });
+
+  const settled = makeCtx({ sessionId: 'session-b', cwd: '/tmp/project-b', branch: [assistantEntry('secret')] });
+
+  await serviceB.onSettled(settled, false);
+
+  assert.equal(a.calls.sendMessage.length, 0);
+  assert.equal(serviceA.outgoingRequests().length, 1);
+  assert.match(settled.ui.notifications.at(-1)[0], /withheld because automatic answers are off/);
+});
+
+test('the environment can pin automatic answers off', async (t) => {
+  const { env } = tempEnv(t);
+  const service = new IntercomService({ pi: createMockPi().pi, env: { ...env, PI_INTERCOM_AUTOREPLY: 'off' } });
+
+  await service.start(makeCtx({ sessionId: 'session-quiet', cwd: '/tmp/quiet' }));
+
+  t.after(async () => {
+    await service.stop();
+  });
+
+  assert.equal(service.autoreply, false);
+  assert.deepEqual(service.setAutoreply(true), {
+    ok: false,
+    reason: 'PI_INTERCOM_AUTOREPLY pins automatic answers to off for this session',
+  });
+});
+
+test('this session is never reported stale', async (t) => {
+  const { serviceA, env } = await makePair(t);
+
+  writeFileSync(
+    peerFile(env.PI_INTERCOM_DIR, 'session-a'),
+    JSON.stringify({
+      protocol: 1,
+      id: 'session-a',
+      sessionId: 'session-a',
+      name: 'a',
+      cwd: '/tmp/project-a',
+      pid: process.pid,
+      socketPath: '/tmp/a.sock',
+      startedAt: 1,
+      updatedAt: 1,
+    })
+  );
+
+  const self = serviceA.peers().find((peer) => peer.self);
+
+  assert.equal(self.record.stale, false);
+});
+
+test('broadcast skips a stale peer instead of waiting for its timeout', async (t) => {
+  const { serviceA, serviceB, env } = await makePair(t);
+
+  registerFakePeer(env.PI_INTERCOM_DIR, { id: 'session-hung', name: 'hung', updatedAt: 1 });
+
+  const outcomes = await serviceA.broadcast('hello');
+  const byName = new Map(outcomes.map((outcome) => [outcome.peer.name, outcome.result]));
+
+  assert.equal(byName.get('hung').ok, false);
+  assert.match(byName.get('hung').error, /stale/);
+  assert.equal(byName.get('project-b:sess').ok, true);
+  assert.equal(serviceB.peers().length, 3);
+});
+
+test('status reports the automatic answer preference', async (t) => {
+  const { serviceA } = await makePair(t);
+
+  assert.match(serviceA.statusLines().join('\n'), /autoreply yes/);
+
+  serviceA.setAutoreply(false);
+  assert.match(serviceA.statusLines().join('\n'), /autoreply no/);
 });

@@ -116,7 +116,10 @@ export function checkRemoteCommand(text: string, mode: CommandPolicyMode): { all
     return { allowed: true };
   }
 
-  if (SAFE_DENIED_COMMANDS.includes(name)) {
+  // pi suffixes a duplicate command name in load order, so `/intercom:1` is the
+  // same surface as `/intercom`. Matching the bare name alone would let a
+  // second copy of an extension bypass the denylist.
+  if (SAFE_DENIED_COMMANDS.some((denied) => name === denied || name.startsWith(`${denied}:`))) {
     return { allowed: false, reason: `"${name}" is a session-control command and is refused in safe mode` };
   }
 

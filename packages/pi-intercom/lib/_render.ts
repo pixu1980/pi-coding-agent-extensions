@@ -11,7 +11,7 @@
  */
 
 import type { EntryRenderer, MessageRenderer, Theme } from '@earendil-works/pi-coding-agent';
-import { Container, Text } from '@earendil-works/pi-tui';
+import { Container, stripTerminalSequences, Text } from '@earendil-works/pi-tui';
 import { COLLAPSED_BODY_LINES } from './_constants.ts';
 import { sanitizeLabel } from './_protocol.ts';
 import type {
@@ -53,7 +53,7 @@ type CommandEntry = Parameters<EntryRenderer<CommandAuditDetails>>[0];
  */
 export function contentText(content: MessageContent): string {
   if (typeof content === 'string') {
-    return content.trim();
+    return stripTerminalSequences(content).trim();
   }
 
   const parts: string[] = [];
@@ -66,7 +66,7 @@ export function contentText(content: MessageContent): string {
     }
   }
 
-  return parts.join('\n').trim();
+  return stripTerminalSequences(parts.join('\n')).trim();
 }
 
 /**
@@ -196,7 +196,7 @@ export function createSentEntryRenderer(): EntryRenderer<SentEntryDetails> {
       )
     );
 
-    const lines = (details?.text ?? '').split('\n');
+    const lines = stripTerminalSequences(details?.text ?? '').split('\n');
     const shown = options.expanded ? lines : lines.slice(0, COLLAPSED_BODY_LINES);
     const hidden = lines.length - shown.length;
 
@@ -239,7 +239,7 @@ function inboxRow(item: InboxItem, theme: Theme, now: number): string {
   const kind = (KIND_LABELS[item.kind] ?? 'Message').toLowerCase();
   const name = sanitizeLabel(item.from.name, 64) || 'peer';
   const when = age(item.receivedAt, now);
-  const preview = item.text.split('\n')[0].slice(0, 96);
+  const preview = stripTerminalSequences(item.text.split('\n')[0]).slice(0, 96);
 
   return `${theme.fg('muted', '·')} ${theme.fg('text', `"${name}"`)} ${theme.fg('muted', `${kind}${when ? ` · ${when}` : ''}`)} — ${preview}`;
 }
@@ -280,7 +280,7 @@ export function createInboxEntryRenderer(): EntryRenderer<InboxEntryDetails> {
     }
 
     for (const item of outgoing) {
-      const preview = item.text.split('\n')[0].slice(0, 96);
+      const preview = stripTerminalSequences(item.text.split('\n')[0]).slice(0, 96);
 
       container.addChild(
         new Text(
@@ -317,7 +317,7 @@ export function createCommandEntryRenderer(): EntryRenderer<CommandAuditDetails>
         0
       )
     );
-    container.addChild(new Text(theme.fg('text', details?.command ?? ''), 0, 0));
+    container.addChild(new Text(theme.fg('text', stripTerminalSequences(details?.command ?? '')), 0, 0));
 
     return container;
   };

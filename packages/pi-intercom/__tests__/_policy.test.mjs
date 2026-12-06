@@ -57,3 +57,13 @@ test('safe mode allows ordinary work commands, case-insensitively', () => {
     assert.equal(checkRemoteCommand(text, 'safe').allowed, true, text);
   }
 });
+
+test('a numbered duplicate cannot bypass the denylist', () => {
+  assert.equal(checkRemoteCommand('/intercom:1 accept off', 'safe').allowed, false);
+  assert.equal(checkRemoteCommand('/sessions:2', 'safe').allowed, false);
+  assert.equal(checkRemoteCommand('/skill:rule-adr:1', 'safe').allowed, false);
+});
+
+test('a colon in an ordinary command name is not treated as a suffix of a denied one', () => {
+  assert.equal(checkRemoteCommand('/review:1 src', 'safe').allowed, true);
+});

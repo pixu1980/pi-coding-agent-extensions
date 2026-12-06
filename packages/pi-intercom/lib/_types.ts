@@ -96,6 +96,8 @@ export interface Ack {
  */
 export interface Settings {
   accept?: boolean;
+  /** Whether a question is answered automatically at settle. */
+  autoreply?: boolean;
 }
 
 /** One row of the peer list. */

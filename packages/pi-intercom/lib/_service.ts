@@ -26,12 +26,20 @@ import {
   SENT_ENTRY_TYPE,
 } from './_constants.ts';
 import { executeDelivery, planDelivery, type DeliveryTarget } from './_delivery.ts';
-import { listPeerRecords, isProcessAlive, removePeerRecord, updatePeerRecord, writePeerRecord } from './_registry.ts';
+import {
+  isProcessAlive,
+  listPeerRecords,
+  readPeerRecord,
+  removePeerRecord,
+  updatePeerRecord,
+  writePeerRecord,
+} from './_registry.ts';
 import { intercomRoot, socketPath as resolveSocketPath } from './_paths.ts';
 import { checkRemoteCommand, envCommandPolicy, type CommandPolicyMode } from './_policy.ts';
+import { RateLimiter } from './_rate.ts';
 import { createEnvelope, describeEnvelope, sanitizeLabel } from './_protocol.ts';
 import { lastAssistantText, PendingReplyTracker } from './_replies.ts';
-import { envAccept, envName, loadSettings, resolveSettings, saveSettings } from './_settings.ts';
+import { envAccept, envAutoreply, envName, loadSettings, resolveSettings, saveSettings } from './_settings.ts';
 import { sendEnvelope, startServer, type IntercomServer } from './_transport.ts';
 import type {
   Ack,
@@ -88,9 +96,7 @@ export class IntercomService {
   readonly #now: () => number;
   readonly #isAlive: (pid: number) => boolean;
   readonly #log: (message: string) => void;
-  readonly #rateMax: number;
-  readonly #rateWindowMs: number;
-  readonly #rate = new Map<string, number[]>();
+  readonly #limiter: RateLimiter;
   readonly #target: DeliveryTarget;
   readonly #pending = new PendingReplyTracker();
   readonly #queued: IntercomEnvelope[] = [];
@@ -104,7 +110,9 @@ export class IntercomService {
   #pinnedAccept?: boolean;
   #pinnedName?: string;
   #pinnedPolicy?: CommandPolicyMode;
+  #pinnedAutoreply?: boolean;
   #policy: CommandPolicyMode = 'safe';
+  #autoreply = true;
   #heartbeat?: ReturnType<typeof setInterval>;
   #session?: SessionState;
   #server?: IntercomServer;
@@ -122,8 +130,10 @@ export class IntercomService {
     this.#now = options.now ?? Date.now;
     this.#isAlive = options.isAlive ?? isProcessAlive;
     this.#log = options.log ?? (() => {});
-    this.#rateMax = options.rateLimit?.max ?? RATE_LIMIT_MAX;
-    this.#rateWindowMs = options.rateLimit?.windowMs ?? RATE_LIMIT_WINDOW_MS;
+    this.#limiter = new RateLimiter({
+      max: options.rateLimit?.max ?? RATE_LIMIT_MAX,
+      windowMs: options.rateLimit?.windowMs ?? RATE_LIMIT_WINDOW_MS,
+    });
     this.#commandPolicyOption = options.commandPolicy;
   }
 
@@ -177,6 +187,8 @@ export class IntercomService {
     this.#pinnedName = envName(this.#env);
     this.#pinnedPolicy = envCommandPolicy(this.#env);
     this.#policy = this.#pinnedPolicy ?? this.#commandPolicyOption ?? 'safe';
+    this.#pinnedAutoreply = envAutoreply(this.#env);
+    this.#autoreply = this.#pinnedAutoreply ?? this.#settings.autoreply ?? true;
 
     const sessionId = ctx.sessionManager.getSessionId();
     const cwd = ctx.cwd || ctx.sessionManager.getCwd() || process.cwd();
@@ -248,7 +260,7 @@ export class IntercomService {
     this.#queued.length = 0;
     this.#seen.clear();
     this.#seenOrder.length = 0;
-    this.#rate.clear();
+    this.#limiter.clear();
     this.#outgoing.clear();
     this.#stopHeartbeat();
 
@@ -386,6 +398,12 @@ export class IntercomService {
     const outcomes: Array<{ peer: PeerRecord; result: SendResult }> = [];
 
     for (const peer of peers) {
+      if (peer.stale) {
+        outcomes.push({ peer, result: { ok: false, peer, error: 'stale: no heartbeat from this session' } });
+
+        continue;
+      }
+
       outcomes.push({ peer, result: await this.#dispatch(peer, { to: peer.id, text, kind }) });
     }
 
@@ -430,7 +448,9 @@ export class IntercomService {
     const selfId = this.#session?.id;
 
     return listPeerRecords(this.root, { isAlive: this.#isAlive }).map((record) => ({
-      record,
+      // This session's own record is refreshed by its heartbeat; a stale flag on
+      // it would only mean the event loop was busy, which is not news.
+      record: record.id === selfId ? { ...record, stale: false } : record,
       self: record.id === selfId,
     }));
   }
@@ -554,6 +574,15 @@ export class IntercomService {
       return { ok: true, id: envelope.id, peer: this.#peerProbe(session) };
     }
 
+    if (!this.#senderIsLive(envelope)) {
+      this.#log(`refused an envelope from unknown sender ${envelope.from.id} (pid ${envelope.from.pid})`);
+
+      return {
+        ok: false,
+        error: 'unknown sender session: the peer is not registered, or its pid does not match its record',
+      };
+    }
+
     if (this.#rateLimited(envelope.from.id)) {
       const reason = 'too many messages from this session; retry in a minute';
 
@@ -571,7 +600,7 @@ export class IntercomService {
         this.#rememberId(envelope.id, reason);
         this.#auditCommand(envelope, 'refused', reason);
         this.#notify(`intercom refused a command from "${envelope.from.name}": ${reason}`, 'warning');
-        this.#log(`refused command "${envelope.text}" from ${envelope.from.id}: ${reason}`);
+        this.#log(`refused command "${this.#brief(envelope.text)}" from ${envelope.from.id}: ${reason}`);
 
         return { ok: false, error: reason, refused: true };
       }
@@ -660,7 +689,7 @@ export class IntercomService {
 
       if (!check.allowed) {
         this.#auditCommand(envelope, 'refused', check.reason);
-        this.#log(`dropped queued command "${envelope.text}": ${check.reason}`);
+        this.#log(`dropped queued command "${this.#brief(envelope.text)}": ${check.reason}`);
 
         continue;
       }
@@ -679,6 +708,16 @@ export class IntercomService {
     }
 
     if (due.length === 0) {
+      return;
+    }
+
+    if (!this.#autoreply) {
+      this.#notify(
+        `intercom: ${due.length} answer(s) withheld because automatic answers are off (/intercom autoreply on)`,
+        'warning'
+      );
+      this.#log(`${due.length} answer(s) withheld: autoreply is off`);
+
       return;
     }
 
@@ -737,6 +776,33 @@ export class IntercomService {
     }
 
     this.#settings = { ...this.#settings, accept };
+    saveSettings(this.root, this.#settings);
+
+    return { ok: true };
+  }
+
+  /** @returns whether a question is answered automatically at settle */
+  get autoreply(): boolean {
+    return this.#autoreply;
+  }
+
+  /**
+   * Change whether a question is answered automatically. `PI_INTERCOM_AUTOREPLY`
+   * pins the value when it sets one.
+   *
+   * @param autoreply the new preference
+   * @returns whether it was applied, with the reason when it was not
+   */
+  setAutoreply(autoreply: boolean): { ok: boolean; reason?: string } {
+    if (this.#pinnedAutoreply !== undefined && this.#pinnedAutoreply !== autoreply) {
+      return {
+        ok: false,
+        reason: `PI_INTERCOM_AUTOREPLY pins automatic answers to ${this.#pinnedAutoreply ? 'on' : 'off'} for this session`,
+      };
+    }
+
+    this.#autoreply = autoreply;
+    this.#settings = { ...this.#settings, autoreply };
     saveSettings(this.root, this.#settings);
 
     return { ok: true };
@@ -802,6 +868,7 @@ export class IntercomService {
       `socket    ${session.socketPath}`,
       `accepting ${this.#settings.accept === false ? 'no' : 'yes'}`,
       `commands  ${this.#policy}${this.#pinnedPolicy ? ' (pinned)' : ''}`,
+      `autoreply ${this.#autoreply ? 'yes' : 'no'}${this.#pinnedAutoreply !== undefined ? ' (pinned)' : ''}`,
       `requests  ${this.#outgoing.size} awaiting an answer`,
       `peers     ${this.peers().filter((peer) => !peer.self).length} other session(s)`,
       `pending   ${this.#pending.size} question(s), ${this.#queued.length} queued command(s)`,
@@ -1038,6 +1105,8 @@ export class IntercomService {
       return;
     }
 
+    this.#expireOutgoing(this.#now());
+
     try {
       if (!updatePeerRecord(this.root, session.id, { busy: this.#busy }, { now: this.#now })) {
         this.#writeRecord();
@@ -1071,19 +1140,48 @@ export class IntercomService {
    * @returns true when the envelope must be refused
    */
   #rateLimited(senderId: string): boolean {
-    const now = this.#now();
-    const recent = (this.#rate.get(senderId) ?? []).filter((at) => now - at < this.#rateWindowMs);
+    return !this.#limiter.allow(senderId, this.#now());
+  }
 
-    if (recent.length >= this.#rateMax) {
-      this.#rate.set(senderId, recent);
+  /**
+   * Whether an envelope claims an identity that a live registry record backs.
+   *
+   * The sender supplies `from`, so without this check any local process could
+   * present a fresh id per envelope: it would dodge the per-sender rate limit,
+   * and its name would enter another session's transcript unbacked. The check
+   * is one file read, and it fails closed.
+   *
+   * @param envelope inbound envelope
+   * @returns true when a record exists for that id and both pids agree
+   */
+  #senderIsLive(envelope: IntercomEnvelope): boolean {
+    const record = readPeerRecord(this.root, envelope.from.id);
 
-      return true;
+    if (!record) {
+      return false;
     }
 
-    recent.push(now);
-    this.#rate.set(senderId, recent);
+    if (record.pid !== envelope.from.pid) {
+      return false;
+    }
 
-    return false;
+    if (!this.#isAlive(record.pid)) {
+      removePeerRecord(this.root, envelope.from.id);
+
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
+   * A short, single-line form of a peer-provided text, for diagnostics.
+   *
+   * @param text raw text
+   * @returns at most 120 visible characters
+   */
+  #brief(text: string): string {
+    return sanitizeLabel(text, 120);
   }
 
   /**

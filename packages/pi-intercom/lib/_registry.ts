@@ -14,6 +14,7 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -38,19 +39,49 @@ export interface RegistryOptions {
 }
 
 /**
- * Create a directory with the given mode, then enforce it: `mkdir` honours the
- * umask, so a second `chmod` is what actually keeps other users out.
+ * Create a directory with the given mode, then enforce it.
+ *
+ * This is a security boundary, not a convenience: the socket directory lives in
+ * `/tmp`, where another user can pre-create a path. A symlink, a directory owned
+ * by somebody else, or a directly writable directory would hand the endpoint to
+ * that user, so each is refused with an error instead of used.
  *
  * @param directory absolute path
  * @param mode permission bits
  */
 export function ensureDir(directory: string, mode: number = DIR_MODE): void {
-  mkdirSync(directory, { recursive: true, mode });
+  const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
 
-  try {
-    chmodSync(directory, mode);
-  } catch {
-    // Windows ignores POSIX modes; the ACL inherits from the parent there.
+  if (!existsSync(directory)) {
+    mkdirSync(directory, { recursive: true, mode });
+  }
+
+  const stats = lstatSync(directory);
+
+  if (stats.isSymbolicLink()) {
+    throw new Error(`${directory} is a symlink, refusing to use it`);
+  }
+
+  if (!stats.isDirectory()) {
+    throw new Error(`${directory} exists and is not a directory`);
+  }
+
+  if (uid !== undefined && stats.uid !== uid) {
+    throw new Error(`${directory} is owned by uid ${stats.uid}, not ${uid}`);
+  }
+
+  if (uid !== undefined && (stats.mode & 0o077) !== 0) {
+    try {
+      chmodSync(directory, mode);
+    } catch {
+      // Fall through to the check below, which reports the real problem.
+    }
+
+    const tightened = lstatSync(directory);
+
+    if ((tightened.mode & 0o077) !== 0) {
+      throw new Error(`${directory} is group or world accessible`);
+    }
   }
 }
 

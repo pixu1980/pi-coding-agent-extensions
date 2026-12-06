@@ -11,6 +11,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { createConnection } from 'node:net';
+
 import { createEnvelope } from '../lib/_protocol.ts';
 import { sendEnvelope, startServer } from '../lib/_transport.ts';
 import { tempEnv } from './_fixtures.mjs';
@@ -172,4 +174,36 @@ test('a second endpoint on the same path is refused instead of stealing it', asy
   const ack = await sendEnvelope({ socketPath, envelope: envelopeFor('still mine') });
 
   assert.equal(ack.ok, true);
+});
+
+test('closing does not wait for a client that never writes', async (t) => {
+  const { sockets } = tempEnv(t);
+  const socketPath = join(sockets, 'idle.sock');
+  const server = await startServer({ socketPath, onEnvelope: () => ({ ok: true }) });
+  const idle = createConnection({ path: socketPath });
+
+  await new Promise((resolve) => idle.on('connect', resolve));
+
+  const startedAt = Date.now();
+
+  await server.close();
+
+  assert.ok(Date.now() - startedAt < 1000, 'close must not wait for the idle timeout');
+  idle.destroy();
+});
+
+test('a symlinked per-user socket parent is refused', async (t) => {
+  const { base } = tempEnv(t);
+  const real = join(base, 'real');
+  const link = join(base, 'pi-intercom-symlink');
+  const { mkdirSync, symlinkSync } = await import('node:fs');
+
+  mkdirSync(real, { recursive: true });
+  mkdirSync(join(real, 'r1'), { recursive: true });
+  symlinkSync(real, link);
+
+  await assert.rejects(
+    () => startServer({ socketPath: join(link, 'r1', 's.sock'), onEnvelope: () => ({ ok: true }) }),
+    /symlink/
+  );
 });

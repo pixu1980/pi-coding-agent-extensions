@@ -34,8 +34,25 @@ processes on one machine.
    entry, so the transcript keeps the audit trail.
 
 4. **Filesystem state.** It writes the registry records, `settings.json`
-   (acceptance default only) and sockets. It reads nothing outside its own root
-   and pi's own session metadata.
+   (acceptance and auto-answer defaults) and sockets. It reads nothing outside
+   its own root and pi's own session metadata. The registry and socket
+   directories are created `0700` and refused when they are a symlink, owned by
+   another uid, or still group/world accessible after a `chmod`.
+
+5. **Automatic answers.** A question that asks for a reply is answered at settle
+   with the receiving session's last assistant text, up to 8K characters, with
+   no user keystroke. `/intercom autoreply off` or `PI_INTERCOM_AUTOREPLY=off`
+   stops it; the question is then reported as withheld.
+
+6. **Peer text is untrusted at the terminal too.** ANSI, OSC and APC sequences
+   are stripped from peer text before it is rendered, so a peer cannot repaint
+   the transcript or the scrollback.
+
+7. **A sender must be a live session.** An envelope is accepted only when its
+   `from.id` has a registry record and the pid in the envelope matches that
+   record. This is not authentication against the same user, who can write a
+   record; it stops id rotation from dodging the per-sender budget and keeps
+   unbacked names out of the transcript.
 
 ## What it does not do
 

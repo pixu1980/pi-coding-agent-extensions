@@ -53,7 +53,7 @@
     ]
   },
   "dependencies": {
-    "@cursor/sdk": "1.5.2",
+    "@cursor/sdk": "1.5.4",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -69,12 +69,12 @@
     }
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "~1.7.0",
-    "@earendil-works/pi-coding-agent": "~1.7.0",
-    "@earendil-works/pi-tui": "~1.7.0",
-    "@types/node": "26.6.0",
-    "commit-and-tag-version": "13.2.1",
-    "tsx": "4.23.13",
+    "@earendil-works/pi-ai": "~1.8.0",
+    "@earendil-works/pi-coding-agent": "~1.8.0",
+    "@earendil-works/pi-tui": "~1.8.0",
+    "@types/node": "26.6.11",
+    "commit-and-tag-version": "13.5.0",
+    "tsx": "4.23.15",
     "typescript": "7.0.2"
   }
 }

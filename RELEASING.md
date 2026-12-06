@@ -29,10 +29,10 @@ The run refuses to start unless all of these hold, in this order:
    release is never scheduled around a delay.
 
 The gates run against the host every manifest pins: `@earendil-works/pi-*` at
-`^1.6.0`, resolving 1.6.1 in each lockfile. `pnpm typecheck:all` is the step
-that proves the nine packages still compile against that host, and
-[ADR 021](./docs/adr/021-pin-the-host-at-1-6-0-and-gate-type-checking-across-all-nine-packages.md)
-records why the pin is a caret while the peer range stays `*`.
+`~1.7.0`, resolving 1.7.0 in each lockfile. `pnpm typecheck:all` is the step
+that proves the ten packages still compile against that host, and
+[ADR 023](./docs/adr/023-pin-the-host-to-the-pi-1-7-line-with-a-tilde-and-keep-peer-ranges-wildcard.md)
+records why the pin is a tilde while the peer range stays `*`.
 
 `packages/pi-mcp` used to carry one more requirement. Its
 `lib/_app-bridge.bundle.js` is generated, not hand-written: it is rebuilt from
@@ -58,11 +58,20 @@ pnpm release
 `scripts/release.mjs` walks every package under `packages/` that is neither
 private nor deprecated and, for each one, compares its directory against its last
 release tag, which is `<package-name>@<current-version>`. Anything that changed
-counts as release-worthy **except** `CHANGELOG.md`, which the tool regenerates
-every time and which can be rewritten without the package itself gaining
-anything. If a tag does not exist yet, that package is treated as an initial
-release. A deprecated package is skipped in the same place a private one is, so a
-manifest that carries the `deprecated` reason cannot be republished by accident.
+counts as release-worthy **except** the files a consumer never receives:
+
+- `CHANGELOG.md`, which the tool regenerates every time and which can be
+  rewritten without the package itself gaining anything;
+- `pnpm-lock.yaml` and `pnpm-workspace.yaml`, which are install-time policy for
+  this repository and are not published;
+- a `package.json` whose **only** change is `devDependencies`. A host pin
+  changes nothing in the tarball, so it must not produce a new version. Any
+  other manifest field (description, `files`, scripts, dependencies, peers)
+  still counts, because a consumer can see it.
+
+If a tag does not exist yet, that package is treated as an initial release. A
+deprecated package is skipped in the same place a private one is, so a manifest
+that carries the `deprecated` reason cannot be republished by accident.
 
 For each changed package, in order:
 

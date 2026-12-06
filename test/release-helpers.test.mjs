@@ -12,6 +12,8 @@ import {
   ghReleaseCommand,
   isReleaseTriggerFile,
   releaseSummaryLines,
+  releaseWorthyChanges,
+  shippedManifestChanged,
   standardVersionCommand,
 } from '../scripts/release-helpers.mjs';
 
@@ -190,6 +192,8 @@ function makeFixtureRepo(t) {
   writeFileSync(join(dir, 'packages/a/lib.js'), 'export const a = 1;\n');
   writeFileSync(join(dir, 'packages/a/CHANGELOG.md'), '# Changelog\n');
   writeFileSync(join(dir, 'packages/b/lib.js'), 'export const b = 1;\n');
+  writeFileSync(join(dir, 'packages/a/package.json'), `${JSON.stringify({ name: 'a', version: '0.1.0' }, null, 2)}\n`);
+  writeFileSync(join(dir, 'packages/b/package.json'), `${JSON.stringify({ name: 'b', version: '0.1.0' }, null, 2)}\n`);
 
   run('git add .');
   run('git commit -m c1');
@@ -203,10 +207,75 @@ function touch(dir, relPath, content) {
   writeFileSync(join(dir, relPath), content);
 }
 
-test('isReleaseTriggerFile ignores auto-generated CHANGELOG.md', () => {
+test('isReleaseTriggerFile ignores what a consumer never receives', () => {
   assert.equal(isReleaseTriggerFile('packages/a/CHANGELOG.md'), false);
+  assert.equal(isReleaseTriggerFile('packages/a/pnpm-lock.yaml'), false);
+  assert.equal(isReleaseTriggerFile('packages/a/pnpm-workspace.yaml'), false);
   assert.equal(isReleaseTriggerFile('packages/a/lib/_helpers.ts'), true);
   assert.equal(isReleaseTriggerFile('packages/a/README.md'), true);
+  assert.equal(isReleaseTriggerFile('packages/a/package.json'), true);
+});
+
+test('a devDependency pin does not change what a consumer receives', () => {
+  const before = JSON.stringify({ name: 'p', version: '1.0.0', devDependencies: { host: '^1.6.0' } });
+  const after = JSON.stringify({ name: 'p', version: '1.0.0', devDependencies: { host: '~1.7.0' } });
+
+  assert.equal(shippedManifestChanged(before, after), false);
+});
+
+test('any shipped manifest field still counts as a change', () => {
+  const base = { name: 'p', version: '1.0.0', files: ['lib/**'], devDependencies: { host: '^1.6.0' } };
+
+  for (const patch of [
+    { description: 'new wording' },
+    { files: ['lib/**', 'DISCLOSURE'] },
+    { dependencies: { extra: '1.0.0' } },
+    { peerDependencies: { host: '*' } },
+    { scripts: { postinstall: 'node x.mjs' } },
+  ]) {
+    assert.equal(shippedManifestChanged(base, { ...base, ...patch }), true, JSON.stringify(patch));
+  }
+});
+
+test('releaseWorthyChanges skips a manifest change that is only devDependencies', (t) => {
+  const repo = makeFixtureRepo(t);
+
+  writeFileSync(
+    join(repo.dir, 'packages/a/package.json'),
+    `${JSON.stringify({ name: 'a', version: '0.1.0', devDependencies: { host: '~1.7.0' } }, null, 2)}\n`
+  );
+  writeFileSync(join(repo.dir, 'packages/a/pnpm-lock.yaml'), 'lockfileVersion: 9\n');
+  repo.run('git add .');
+  repo.run('git commit -m "chore: pin the host"');
+
+  const changed = releaseWorthyChanges({
+    tag: 'pkga@0.1.0',
+    pkgDir: 'packages/a',
+    exec: repo.run,
+    manifest: { name: 'a', version: '0.1.0', devDependencies: { host: '~1.7.0' } },
+  });
+
+  assert.deepEqual(changed, []);
+});
+
+test('releaseWorthyChanges still releases a manifest with a shipped change', (t) => {
+  const repo = makeFixtureRepo(t);
+
+  writeFileSync(
+    join(repo.dir, 'packages/a/package.json'),
+    `${JSON.stringify({ name: 'a', version: '0.1.0', description: 'new', devDependencies: { host: '~1.7.0' } }, null, 2)}\n`
+  );
+  repo.run('git add .');
+  repo.run('git commit -m "feat: describe it"');
+
+  const changed = releaseWorthyChanges({
+    tag: 'pkga@0.1.0',
+    pkgDir: 'packages/a',
+    exec: repo.run,
+    manifest: { name: 'a', version: '0.1.0', description: 'new', devDependencies: { host: '~1.7.0' } },
+  });
+
+  assert.deepEqual(changed, ['packages/a/package.json']);
 });
 
 test('CHANGELOG.md-only changes do not trigger a release (the last-run bug)', (t) => {

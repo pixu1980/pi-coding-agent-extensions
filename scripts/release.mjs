@@ -29,10 +29,10 @@ import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  changedFilesSinceTag,
   ensureNpmAuthentication,
   ghReleaseCommand,
   releaseSummaryLines,
+  releaseWorthyChanges,
   standardVersionCommand,
 } from './release-helpers.mjs';
 
@@ -168,7 +168,12 @@ for (const pkg of packages) {
   if (!isFirstRelease) {
     console.log(`   tag found: ${tag}`);
 
-    const changedFiles = changedFilesSinceTag(tag, `packages/${pkg}`, exec);
+    const changedFiles = releaseWorthyChanges({
+      tag,
+      pkgDir: `packages/${pkg}`,
+      exec,
+      manifest: pkgJson,
+    });
     const hasChanges = changedFiles !== null && changedFiles.length > 0;
 
     if (!hasChanges) {

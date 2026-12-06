@@ -58,11 +58,83 @@ export function changedFilesSinceTag(tag, pkgDir, exec) {
 /**
  * Whether a changed file should trigger a package release.
  *
+ * Files that never reach a consumer do not count:
+ *   - CHANGELOG.md: regenerated per release, rewritten without new function.
+ *   - pnpm-lock.yaml: not published, and a consumer resolves peers itself.
+ *   - pnpm-workspace.yaml: install-time policy for this repository only.
+ *
  * @param {string} relPath
  * @returns {boolean}
  */
 export function isReleaseTriggerFile(relPath) {
-  return !/\/CHANGELOG\.md$/.test(relPath);
+  if (/\/CHANGELOG\.md$/.test(relPath)) {
+    return false;
+  }
+
+  if (/\/(pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(relPath)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * The part of a manifest a consumer receives. A devDependency pin changes
+ * nothing in the tarball, so it must not produce a new version; anything else,
+ * including scripts and files, is kept and therefore still counts.
+ *
+ * @param {string | Record<string, unknown>} manifest package.json contents or parsed value
+ * @returns {string} a stable form for comparison
+ */
+export function shippedManifest(manifest) {
+  const parsed = typeof manifest === 'string' ? JSON.parse(manifest) : manifest;
+  const shipped = { ...parsed };
+
+  delete shipped.devDependencies;
+
+  return JSON.stringify(shipped);
+}
+
+/**
+ * @param {string | Record<string, unknown>} before manifest at the tag
+ * @param {string | Record<string, unknown>} after manifest at HEAD
+ * @returns {boolean} whether a consumer would see any difference
+ */
+export function shippedManifestChanged(before, after) {
+  return shippedManifest(before) !== shippedManifest(after);
+}
+
+/**
+ * Release-worthy files for a package, with the two rules that keep a
+ * devDependency bump from publishing nine packages: the lockfile and workspace
+ * policy never count, and a manifest whose only change is `devDependencies`
+ * does not count either.
+ *
+ * @param {{ tag: string, pkgDir: string, exec: (cmd: string) => string, manifest: string | Record<string, unknown> }} options
+ * @returns {string[] | null} trigger files; `null` when the diff is unknown, which the caller treats as "release"
+ */
+export function releaseWorthyChanges({ tag, pkgDir, exec, manifest }) {
+  const changed = changedFilesSinceTag(tag, pkgDir, exec);
+
+  if (changed === null || changed.length === 0) {
+    return changed;
+  }
+
+  const manifestPath = `${pkgDir}/package.json`;
+
+  if (!changed.every((file) => file === manifestPath)) {
+    return changed;
+  }
+
+  let before;
+
+  try {
+    before = exec(`git show "${tag}:${manifestPath}"`);
+  } catch {
+    return [manifestPath];
+  }
+
+  return shippedManifestChanged(before, manifest) ? [manifestPath] : [];
 }
 
 /**

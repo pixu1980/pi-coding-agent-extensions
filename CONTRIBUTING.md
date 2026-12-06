@@ -1,6 +1,6 @@
 # Contributing
 
-This repository publishes eight `@pixu1980/pi-*` packages for the
+This repository publishes nine `@pixu1980/pi-*` packages for the
 [pi coding agent](https://pi.dev), plus the deprecated `pi-mcp`. Each one is a
 standalone pnpm project; the root is a script runner, not a workspace.
 
@@ -66,9 +66,9 @@ pnpm format:check   # prettier, over every hand-written source file
 devDependencies, so a local run and the maintainer's run agree.
 
 `pnpm typecheck:all` walks `packages/` the way `pnpm test:all` does and skips a
-package with no `typecheck` script. The host packages are pinned at `^1.6.0` in
-each manifest, so the check runs against pi 1.6.x; the reason is in
-[ADR 021](./docs/adr/021-pin-the-host-at-1-6-0-and-gate-type-checking-across-all-nine-packages.md).
+package with no `typecheck` script. The host packages are pinned at `~1.7.0` in
+each manifest, so the check runs against pi 1.7.x; the reason is in
+[ADR 023](./docs/adr/023-pin-the-host-to-the-pi-1-7-line-with-a-tilde-and-keep-peer-ranges-wildcard.md).
 
 ### The suite must also pass with your git hooks configured
 

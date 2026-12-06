@@ -1,7 +1,7 @@
 # 021: Pin the host at ^1.6.0 and gate type checking across all nine packages
 
 - **Date**: 2026-11-27
-- **Status**: accepted
+- **Status**: superseded by [023](023-pin-the-host-to-the-pi-1-7-line-with-a-tilde-and-keep-peer-ranges-wildcard.md)
 - **Supersedes**: [016](016-use-a-wildcard-peer-range-for-every-host-provided-pi-package-and-pin-the-host-in.md)
 - **Tags**: dependencies, packaging, pi, typescript, quality-gate
 - **Author**: Emiliano Pisu <pisuemiliano.1980@gmail.com>

@@ -1,15 +1,15 @@
 # pi-coding-agent-extensions
 
-Eight extensions for the [pi coding agent](https://pi.dev), published
+Nine extensions for the [pi coding agent](https://pi.dev), published
 independently to npm under the `@pixu1980` scope. One further package,
 `pi-mcp`, is deprecated.
 
 ## Packages
 
-All eight extensions use the host APIs directly. The manifests pin the host
-packages at `^1.6.0` in `devDependencies`, so every suite and the typecheck run
-against pi 1.6.x, and the lockfiles resolve 1.6.1.
-[ADR 021](./docs/adr/021-pin-the-host-at-1-6-0-and-gate-type-checking-across-all-nine-packages.md)
+All nine extensions use the host APIs directly. The manifests pin the host
+packages at `~1.7.0` in `devDependencies`, so every suite and the typecheck run
+against pi 1.7.x, and the lockfiles resolve 1.7.0.
+[ADR 023](./docs/adr/023-pin-the-host-to-the-pi-1-7-line-with-a-tilde-and-keep-peer-ranges-wildcard.md)
 records the pin and the gate behind it. The host supplies `@earendil-works/pi-*`
 and `typebox` to extensions, so those are declared as peers, never bundled.
 
@@ -17,6 +17,7 @@ and `typebox` to extensions, so those are declared as peers, never bundled.
 | ------- | ------------ |
 | [`@pixu1980/pi-ask`](./packages/pi-ask) | Interactive multiple-choice questions for the agent, with notes and custom answers |
 | [`@pixu1980/pi-cursor`](./packages/pi-cursor) | Run Cursor's own agents from pi using your Cursor API key |
+| [`@pixu1980/pi-intercom`](./packages/pi-intercom) | Talk between live pi sessions: messages, prompts, slash commands and answers |
 | [`@pixu1980/pi-lyceum`](./packages/pi-lyceum) | Run Lyceum's open models from pi through its OpenAI-compatible API |
 | ~~[`@pixu1980/pi-mcp`](./packages/pi-mcp)~~ | **Deprecated**: superseded by pi's built-in MCP support and `/mcp` command. Installing it replaces the built-in `mcp` extension. |
 | [`@pixu1980/pi-path-picker`](./packages/pi-path-picker) | Interactive file path autocomplete with fuzzy matching and Tab completion |

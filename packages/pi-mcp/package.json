@@ -109,9 +109,9 @@
     }
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "^1.6.0",
-    "@earendil-works/pi-coding-agent": "^1.6.0",
-    "@earendil-works/pi-tui": "^1.6.0",
+    "@earendil-works/pi-ai": "~1.7.0",
+    "@earendil-works/pi-coding-agent": "~1.7.0",
+    "@earendil-works/pi-tui": "~1.7.0",
     "@modelcontextprotocol/conformance": "0.1.16",
     "@types/bun": "1.4.2",
     "@types/cross-spawn": "6.0.6",

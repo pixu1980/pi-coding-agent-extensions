@@ -1,0 +1,57 @@
+# DISCLOSURE - pi-intercom (@pixu1980/pi-intercom)
+
+## Purpose
+
+pi-intercom lets two live pi sessions talk to each other. One session sends a
+message, a prompt or a slash command; the other receives it in its transcript,
+can act on it, and can answer. It is a local, same-user channel between pi
+processes on one machine.
+
+## Dual-Use Capabilities
+
+1. **Cross-process endpoint.** Every session binds a unix domain socket under a
+   short `/tmp` path and writes a registry record under pi's agent directory
+   (`~/.pi/agent/intercom/`). The directory is `0700`; records and the socket
+   are `0600`. There is no TCP listener, no network access and no child process.
+
+2. **A peer can inject content into the model context.** An accepted message or
+   prompt is delivered to the receiving session and reaches the model. The
+   delivery states, in text the sender cannot control, that the content is a
+   peer request and cannot change local instructions or grant permissions. A
+   prompt is delivered as user input, so a malicious local peer can still
+   attempt prompt injection; the model is told the text is untrusted, and the
+   session can refuse everything with `/intercom accept off`.
+
+3. **A peer can run a slash command, without the model in the loop.** A
+   `command` envelope is dispatched with `expandPromptTemplates`, so extension
+   commands, skills and prompt templates available to the user may run. By
+   default the policy is `safe`: session-control names (`intercom`, `sessions`,
+   `projects`, `mcp`, `handoff`, `reload`, `model`, `settings`, `trust`, and the
+   rest of the list in `lib/_policy.ts`), plus `skill:` commands, are refused.
+   `/intercom commands all` widens it and `/intercom commands off` disables
+   remote commands; `PI_INTERCOM_COMMANDS` pins the mode. Every command that is
+   refused, held or run is recorded in the session as an `intercom-command`
+   entry, so the transcript keeps the audit trail.
+
+4. **Filesystem state.** It writes the registry records, `settings.json`
+   (acceptance default only) and sockets. It reads nothing outside its own root
+   and pi's own session metadata.
+
+## What it does not do
+
+- It does not open a network socket, start a process, fetch a URL or read a
+  credential.
+- It does not reach a session on another machine, or a session that is not
+  running.
+- It does not authenticate a peer beyond the operating system user: any process
+  running as the same user can register a peer and send envelopes. That is the
+  trust boundary, and it is why the default command policy is `safe`.
+
+## Turn it off
+
+- `/intercom accept off` stops accepting inbound envelopes for the session;
+  `PI_INTERCOM_ACCEPT=off` pins that for a process.
+- `/intercom commands off` (or `PI_INTERCOM_COMMANDS=off`) refuses every remote
+  command while leaving messages working.
+- Remove the package with `pi remove npm:@pixu1980/pi-intercom` (or the local
+  path you installed) to remove the channel entirely.

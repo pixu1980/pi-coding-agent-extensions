@@ -1,6 +1,6 @@
 # Security Policy
 
-This repository publishes eight `@pixu1980/pi-*` packages for the
+This repository publishes nine `@pixu1980/pi-*` packages for the
 [pi coding agent](https://pi.dev); a tenth, `@pixu1980/pi-mcp`, is deprecated.
 They load into the pi process, so they run
 with the privileges you gave pi and they can reach whatever pi can reach.
@@ -39,7 +39,7 @@ wrong does not.
 
 ## Trust boundary
 
-Three of the eight supported packages are declared `dual-use` in their
+Four of the nine supported packages are declared `dual-use` in their
 `package.json` because they are built to reach outside the process. Their
 `DISCLOSURE` files state what they can do and are the authoritative description.
 `@pixu1980/pi-mcp` is dual-use too but deprecated, and pi no longer installs it
@@ -75,6 +75,18 @@ by default.
   module, a process spawn, a filesystem write or an environment variable appears
   in the source. It writes no credential anywhere and has no environment
   fallback for the key.
+- **`@pixu1980/pi-intercom`** opens a unix domain socket per pi session (under a
+  short `/tmp` path, `0600`) and writes a registry record per session under
+  `~/.pi/agent/intercom/` (`0700`, records `0600`). There is no TCP listener,
+  no child process and no network access. A peer running as the same user can
+  inject a message or prompt into the receiving session's model context, and
+  can ask it to run a slash command, which executes without the model in the
+  loop. The delivered text states that it is an untrusted peer request; remote
+  commands default to a `safe` policy that refuses session-control names,
+  configuration and credentials commands, and `skill:` commands, with
+  `PI_INTERCOM_COMMANDS` pinning the mode and `/intercom accept off` refusing
+  everything. Every remote command lands in the session as an `intercom-command`
+  audit entry.
 - **`@pixu1980/pi-web`** fetches URLs you give it and converts them to
   Markdown. Requests to private, reserved and IPv4-IPv6 transition address
   ranges are blocked unless you allowlist them, the connection dials only the
@@ -83,14 +95,14 @@ by default.
   carries a byte cap and a timeout. Fetched content is data: the tool tells the
   model to report an embedded instruction, not to follow it.
 
-The other four packages read pi's own session, settings and configuration files
+The other five packages read pi's own session, settings and configuration files
 and write to pi's state. They do not open sockets.
 
 ### Release integrity
 
 Know what you are trusting when you install:
 
-- **No package carries a provenance attestation.** All eight were published from
+- **No package carries a provenance attestation.** All nine were published from
   a developer machine with a personal npm credential, not from CI, so npm cannot
   show you a signed link between the published tarball and this repository. A
   consumer who requires provenance should not install these packages.

@@ -48,6 +48,7 @@ Then start two pi sessions, in two terminals or two tmux panes.
 /intercom ping web              prove the wire and read its state
 /intercom name api              rename this session (same as /name api)
 /intercom accept off            refuse inbound messages for now
+/intercom autoreply off         stop answering questions automatically
 /intercom commands safe         what a peer may run here (all|safe|off)
 /intercom inbox                 what this session owes and holds
 /intercom requests              what this session asked and nobody answered
@@ -143,6 +144,7 @@ run that command starts, not by the run that was holding it.
 | `PI_INTERCOM_NAME` | Pins the advertised name for this process, overriding `/name` and `/intercom name` |
 | `PI_INTERCOM_ACCEPT` | `off` refuses inbound envelopes |
 | `PI_INTERCOM_COMMANDS` | `safe` (default), `all`, or `off`; pins what a peer may run here |
+| `PI_INTERCOM_AUTOREPLY` | `off` stops the automatic answer at settle |
 | `PI_INTERCOM_DEBUG` | `1` logs transport and delivery diagnostics to stderr |
 
 The advertised name is resolved in this order:
@@ -158,8 +160,8 @@ Only `/intercom accept` persists, to `<root>/settings.json`. `PI_INTERCOM_ACCEPT
 is a pin, not a default: `/intercom accept` reports it and refuses to override
 it for that session.
 
-`PI_INTERCOM_COMMANDS` is a pin the same way: `/intercom commands all` reports it
-and refuses to override it for that session.
+`PI_INTERCOM_COMMANDS` and `PI_INTERCOM_AUTOREPLY` are pins the same way: the
+matching command reports the pin and refuses to override it for that session.
 
 ## Security
 
@@ -181,7 +183,44 @@ credential commands, and `skill:` commands; the full list lives in
 refuses them all, `/intercom commands all` removes the filter, and
 `/intercom accept off` refuses everything, messages included.
 
+Three more properties of the channel:
+
+- **A sender must be a live session.** An inbound envelope is accepted only when
+  its `from.id` has a registry record and the pid in the envelope matches that
+  record. An unknown or mismatched sender is refused, so a local process cannot
+  rotate ids to dodge the per-sender budget or put an unbacked name into the
+  transcript. A message whose sender shut down between sending and delivery is
+  therefore refused, not delivered.
+- **Peer text cannot drive the terminal.** ANSI, OSC and APC sequences are
+  stripped from a peer's message, command and preview before rendering, so a
+  peer cannot repaint the transcript.
+- **The directories are checked, not assumed.** The registry and socket
+  directories are created `0700` and refused when they are a symlink, are owned
+  by another uid, or stay group/world accessible after a `chmod`. The socket
+  directory lives under `/tmp`, which is exactly where another user could have
+  prepared a path.
+
 The full capability statement is in [DISCLOSURE](./DISCLOSURE).
+
+## Privacy
+
+- A peer message is stored in the session as a custom message, so it travels
+  with everything else the session contains: a session export, `/share`, or a
+  copied transcript includes it. Nothing is written anywhere else.
+- A question with `waitForReply` is answered with the receiver's **last
+  assistant text**, up to 8K characters, without a keystroke. That is the one
+  place where the extension sends content on its own: `/intercom autoreply off`
+  or `PI_INTERCOM_AUTOREPLY=off` stops it, and the pending question is then
+  reported as withheld instead of answered.
+- The peer list exposes each session's working directory, model, name and
+  session id to both the user and the model (`intercom_peers`). That is the
+  feature; it is also a map of the projects you have open.
+- With `PI_INTERCOM_DEBUG=1`, diagnostics go to stderr on demand: socket path,
+  refused commands (truncated to 120 visible characters), expired requests and
+  registry failures. Nothing is logged by default and nothing is written to a
+  file.
+- The registry records carry the pid, cwd and model of each live session, are
+  owner-only, and are pruned when the process is gone.
 
 ## Limitations
 
@@ -193,9 +232,12 @@ The full capability statement is in [DISCLOSURE](./DISCLOSURE).
 - A question sent as a slash command that pi handles without starting a run has
   no assistant text to answer with; the pending request expires unread.
 - Presence is a heartbeat: each session refreshes its record every 45 seconds and
-  a record not refreshed for 150 seconds is reported `stale`. Liveness is still
-  checked by PID, so a killed pi is pruned immediately and a hung one is visible
-  rather than invincible.
+  a record not refreshed for 150 seconds is reported `stale`. A broadcast skips a
+  stale peer instead of waiting for its acknowledgement timeout. Liveness is
+  still checked by PID, so a killed pi is pruned immediately and a hung one is
+  visible rather than invincible.
+- A message in flight when its sender shuts down is refused as an unknown
+  sender: the record is removed before the envelope is accepted.
 - Windows is not supported yet. The extension refuses to start there and says
   so, instead of binding an endpoint whose behaviour nobody has verified.
 

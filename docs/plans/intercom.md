@@ -121,6 +121,16 @@ pi process A                                pi process B
   - [x] Heartbeat presence and `stale` records; `PI_INTERCOM_DEBUG` stderr logging
   - [x] DISCLOSURE, `contentPolicy: dual-use`, SECURITY.md section
   - [x] `pnpm smoke`: two real pi processes, end to end
+- [x] **P11 - performance, security and privacy audit**
+  - [x] Denylist bypass closed: a numbered duplicate (`/intercom:1`) is the same surface
+  - [x] Sender must be a live registry record with a matching pid; unknown senders refused
+  - [x] Registry and socket directories refused when symlinked, foreign-owned or group/world accessible
+  - [x] ANSI/OSC/APC sequences stripped from peer text before rendering
+  - [x] Connection cap on the endpoint; shutdown no longer waits for an idle client
+  - [x] Bounded rate-limiter map under sender-id rotation; stale peers skipped by broadcast
+  - [x] Auto-answer can be withheld (`PI_INTERCOM_AUTOREPLY` / `/intercom autoreply`)
+  - [x] Settings file chmodded, debug logs truncated to 120 visible characters
+  - [x] README "Privacy", DISCLOSURE and SECURITY.md updated to match
 
 ## Out of scope
 
